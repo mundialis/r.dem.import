@@ -144,14 +144,7 @@ def main():
     grass.message(_(f"Importing {len(url_tiles)} DTMs..."))
     all_dtms = []
     for tiff_file in url_tiles:
-
-        # get TIFF files
         tiff_filename = pathlib.PurePosixPath(tiff_file).stem
-        if aoi:
-            grass.run_command("g.region", vector=aoi)
-        else:
-            grass.run_command("g.region", region=ORIG_REGION)
-        grass.run_command("g.region", res=1, grow=1, quiet=True)
 
         # import TIFF files
         grass.run_command(

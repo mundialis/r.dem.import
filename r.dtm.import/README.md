@@ -3,7 +3,7 @@
 
 *r.dtm.import* downloads and imports digital terrain models (DTM, in German DGM) for specified federal state and area of interest. Alternatively, local data can be imported. Implemented federal state options are:  
 
-- Bayern (BY): only local data import- [Brandenburg (BB)](r.dtm.import.bb.md)
+- [Brandenburg (BB)](r.dtm.import.bb.md)
 - [Berlin (BE)](r.dtm.import.be.md)
 - [Baden-Württemberg (BW)](r.dtm.import.bw.md)
 - [Bayern (BY)](r.dtm.import.by.md)
