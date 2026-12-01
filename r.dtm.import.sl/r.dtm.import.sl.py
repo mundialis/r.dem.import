@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-#
-############################################################################
-#
-# MODULE:      r.dtm.import.sl
-# AUTHOR(S):   Kim Kaiser, Anika Weinmann
-# PURPOSE:     Downloads DTM for Saarland and aoi
-# SPDX-FileCopyrightText: (c) 2026 by mundialis GmbH & Co. KG and the
-#                             GRASS Development Team
-# SPDX-License-Identifier: GPL-3.0-or-later.
-#
-############################################################################
+"""Downloads DTM for Saarland and aoi.
+
+SPDX-License-Identifier: GPL-3.0-or-later.
+
+SPDX-FileCopyrightText: (c) 2026 by mundialis GmbH & Co. KG and the
+                        GRASS Development Team.
+"""
+
+__license__ = "GPL-3.0-or-later"
+__author__ = "Kim Kaiser, Anika Weinmann"
+__copyright__ = (
+    "Copyright 2026 mundialis GmbH & Co. KG and the GRASS Development Team."
+)
+__maintainer__ = "mundialis GmbH & Co. KG"
 
 # %module
 # % description: Downloads DTM for Saarland and aoi.
