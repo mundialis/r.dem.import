@@ -10,6 +10,7 @@ Implemented federal state options are:
 - [Nordrhein-Westfalen (NW)](r.idsm.import.nw.md)
 - [Rheinland-Pfalz (RP)](r.idsm.import.rp.md)
 - [Schleswig-Holstein (SH)](r.idsm.import.sh.md)
+- [Saarland](r.idsm.import.sl.md)
 
 ## EXAMPLE
 

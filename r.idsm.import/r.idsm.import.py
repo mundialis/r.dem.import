@@ -31,7 +31,7 @@
 # % type: string
 # % multiple: yes
 # % required: no
-# % options: Brandenburg,BB,Berlin,BE,Hamburg,HH,Mecklenburg-Vorpommern,MV,Nordrhein-Westfalen,NW,Rheinland-Pfalz,RP,Schleswig-Holstein,SH
+# % options: Brandenburg,BB,Berlin,BE,Hamburg,HH,Mecklenburg-Vorpommern,MV,Nordrhein-Westfalen,NW,Rheinland-Pfalz,RP,Schleswig-Holstein,SH,Saarland,SL
 # % description: Federal state(s) related to the area of interest e.g.:"Nordrhein-Westfalen"
 # %end
 
