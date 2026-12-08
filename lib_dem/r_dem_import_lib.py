@@ -82,7 +82,6 @@ OPEN_DATA_AVAILABILITY = {
             "HB",
             "HE",
             "NI",
-            "SL",
             "ST",
             "SN",
             "TH",
@@ -94,6 +93,7 @@ OPEN_DATA_AVAILABILITY = {
             "NW",
             "RP",
             "SH",
+            "SL",
         ],
     },
     "nDSM": {
