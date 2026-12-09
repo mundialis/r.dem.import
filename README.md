@@ -10,7 +10,7 @@ ______________________________________________________________________
 
 **Local data import**<br>
 When data are imported via the local-data-path parameter, additionally a tileindex can be given as `*.gpkg`-file. Then the raster files will be imported based on the tile-index and the AOI overlap. Otherwise all local-data-files will tried to be imported and checked with AOI overlap (which is time consuming).<br>
-_NOTE:_ the tile-index should be within the local-data-path. Within the local-data-path only files of a single data-format should be present (e.g. only tifs, only xyz-files, etc.).
+*NOTE:* the tile-index should be within the local-data-path. Within the local-data-path only files of a single data-format should be present (e.g. only tifs, only xyz-files, etc.).
 
 ## KEYWORDS
 
