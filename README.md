@@ -8,6 +8,10 @@ ______________________________________________________________________
 
 ***r.dem.import*** - Toolset for the import of digital elevation models (DEMs). It includes import addons for the open geodata elevation models for Germany, e.g. for the digital terrain models (DTMs), the digital surface models (DSMs), the image based digital surface models (iDSMs) and the normalised digital surface models (nDSMs).
 
+**Local data import**<br>
+When data are imported via the local-data-path parameter, additionally a tileindex can be given as `*.gpkg`-file. Then the raster files will be imported based on the tile-index and the AOI overlap. Otherwise all local-data-files will tried to be imported and checked with AOI overlap (which is time consuming).<br>
+*NOTE:* the tile-index should be within the local-data-path. Within the local-data-path only files of a single data-format should be present (e.g. only tifs, only xyz-files, etc.).
+
 ## KEYWORDS
 
 [raster](https://grass.osgeo.org/grass-stable/manuals/keywords.html#raster), [import](https://grass.osgeo.org/grass-stable/manuals/keywords.html#import), [elevation](https://grass.osgeo.org/grass-stable/manuals/keywords.html#elevation)
@@ -54,5 +58,5 @@ For python requirements see `requirements.txt`
 
 ## AUTHORS
 
-Anika Weinmann, [mundialis GmbH & Co. KG](https://www.mundialis.de/)  
+Anika Weinmann, [mundialis GmbH & Co. KG](https://www.mundialis.de/)
 Kim Kaiser, [mundialis GmbH & Co. KG](https://www.mundialis.de/)
