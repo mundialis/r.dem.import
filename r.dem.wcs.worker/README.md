@@ -4,6 +4,7 @@
 *r.dem.wcs.worker* is used within *r.dem.import* to import DEMs from WCS in parallel.  
 The Worker is currently used in:  
 Baden-Württemberg (BW) [DTM](r.dtm.import.bw.md)  
+Hessen (HE) [DTM](r.dtm.import.he.md) and [DSM](r.dsm.import.he.md)  
 Sachsen-Anhalt (ST) [DTM](r.dtm.import.st.md) and [DSM](r.dsm.import.st.md)
 
 ## SEE ALSO

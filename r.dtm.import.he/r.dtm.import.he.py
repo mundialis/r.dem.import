@@ -3,16 +3,16 @@
 ############################################################################
 #
 # MODULE:      r.dtm.import.he
-# AUTHOR(S):   Anika Weinmann
-# PURPOSE:     Downloads DTM for Hessen and aoi
-# SPDX-FileCopyrightText: (c) 2024 by mundialis GmbH & Co. KG and the
+# AUTHOR(S):   Kim Kaiser, Veronica Koess, Anika Weinmann, Leon Louwarts
+# PURPOSE:     Downloads DTM for Hessen
+# SPDX-FileCopyrightText: (c) 2026 by mundialis GmbH & Co. KG and the
 #                             GRASS Development Team
 # SPDX-License-Identifier: GPL-3.0-or-later.
 #
 ############################################################################
 
 # %module
-# % description: Downloads DTM for Hessen and aoi.
+# % description: Downloads DTM for Hessen
 # % keyword: raster
 # % keyword: import
 # % keyword: DGM
@@ -45,6 +45,16 @@
 # %end
 
 # %option
+# % key: nprocs
+# % type: integer
+# % required: no
+# % multiple: no
+# % label: Number of parallel processes
+# % description: Number of cores for multiprocessing, -2 is the number of available cores - 1
+# % answer: -2
+# %end
+
+# %option
 # % key: metadata_file
 # % type: string
 # % required: no
@@ -67,124 +77,215 @@
 # %end
 
 import atexit
-import datetime
 import os
 import pathlib
-from time import sleep
+import sys
 
 import grass.script as grass
+from grass.pygrass.modules import Module, ParallelModuleQueue
+from grass.pygrass.utils import get_lib_path
 from grass_gis_helpers.cleanup import general_cleanup
-from grass_gis_helpers.data_import import (
-    download_and_import_tindex,
-    get_list_of_tindex_locations,
-)
 from grass_gis_helpers.open_geodata_germany.download_data import (
     check_download_dir,
 )
 from grass_gis_helpers.raster import (
     adjust_raster_resolution,
+    clip_raster,
     create_vrt,
     vrt_to_raster,
 )
-from osgeo import gdal
 
-# set constant variables
-TINDEX = (
-    "https://github.com/mundialis/tile-indices/raw/main/DTM/HE/"
-    "HE_DTM_tindex.gpkg.gz"
-)
+# import module library
+path = get_lib_path(modname="r.dem.import")
+if path is None:
+    grass.fatal("Unable to find the dem library directory.")
+sys.path.append(path)
+try:
+    from r_dem_import_lib import (
+        create_grid_and_tiles_list,
+        setup_parallel_processing,
+    )
+except Exception as imp_err:
+    grass.fatal(f"r.dem.import library could not be imported: {imp_err}")
+
+# set variables
+WCS_URL = "https://inspire-hessen.de/raster/dgm1/ows?"
+LAYER = "he_dgm1"
+NATIVE_DTM_RES = 1
+
+CURRENT_WORKING_DIR = pathlib.Path.cwd()
 ID = grass.tempname(12)
 ORIG_REGION = f"original_region_{ID}"
-RETRIES = 10
 
-# set global variables
-keep_data = False
 download_dir = None
-rm_rasters = []
 rm_vectors = []
+rm_rasters = []
+rm_dirs = []
 
 
 def cleanup():
     """Cleaning up function."""
-    rm_dirs = []
-    if not keep_data and download_dir:
+    os.chdir(CURRENT_WORKING_DIR)
+    if not download_dir:
         rm_dirs.append(download_dir)
     general_cleanup(
         orig_region=ORIG_REGION,
         rm_rasters=rm_rasters,
         rm_vectors=rm_vectors,
         rm_dirs=rm_dirs,
+        rm_mask=True,
     )
 
 
 def main():
     """Main function of r.dtm.import.he."""
-    global keep_data, download_dir
+    global download_dir, rm_vectors
 
     aoi = options["aoi"]
     download_dir = check_download_dir(options["download_dir"])
     alignment_raster = options["alignment_raster"]
     metadata_file = options["metadata_file"]
+    nprocs = int(options["nprocs"])
+    nprocs = setup_parallel_processing(nprocs)
     output = options["output"]
-    keep_data = flags["k"]
+    fs = "HE"
     native_res = flags["r"]
+
+    # if -k flag is set print warning that the raster will be exported
+    # afterwards, since the data ist directly imported from WCS.
+    if flags["k"]:
+        grass.warning(
+            _(
+                "With -k flag set, data will be exported into download"
+                "directory using r.out.gdal. HE DTMs will be imported directly"
+                "from WCS into GRASS.",
+            ),
+        )
 
     # save original region
     grass.run_command("g.region", save=ORIG_REGION, quiet=True)
-    ns_res = grass.region()["nsres"]
+
+    # get region resolution and check if resolution consistent
+    reg = grass.region()
+    if reg["nsres"] == reg["ewres"]:
+        ns_res = reg["nsres"]
+    else:
+        grass.fatal("N/S resolution is not the same as E/W resolution!")
 
     # set region if aoi is given
     if aoi:
-        grass.run_command("g.region", vector=aoi, flags="a")
+        # pylint: disable=E0601
+        grass.run_command("g.region", vector=aoi, res=ns_res, flags="a")
+    # if no aoi save region as aoi
+    else:
+        aoi = f"region_aoi_{ID}"
+        grass.run_command(
+            "v.in.region",
+            output=aoi,
+            quiet=True,
+        )
 
-    # get tile index
-    tindex_vect = f"dtm_tindex_{ID}"
-    rm_vectors.append(tindex_vect)
-    download_and_import_tindex(TINDEX, tindex_vect, download_dir)
+    # get size of aoi from region extent
+    aoi_ext = grass.region()
+    ns_size = aoi_ext["n"] - aoi_ext["s"]
+    ew_size = aoi_ext["e"] - aoi_ext["w"]
 
-    # get download urls which overlap with aoi
-    url_tiles = get_list_of_tindex_locations(tindex_vect, aoi)
+    # create grid for downloading
+    grass.message(_("Creating DTM tiles for HE..."))
 
-    # import XYZ DTM files
-    grass.message(_("Importing DTMs..."))
-    grass.run_command("g.region", grow=1, quiet=True)
-    all_dtms = []
-    date_today = datetime.datetime.now(tz=datetime.timezone.utc).strftime(
-        "%Y%m%d",
+    # set tile size in map units (meter)
+    tile_size = 1000
+
+    # set grid name
+    grid = f"tmp_grid_HE_{ID}"
+
+    # create grid with lib function
+    rm_vectors, number_tiles, tiles_list = create_grid_and_tiles_list(
+        ns_size,
+        ew_size,
+        tile_size,
+        grid,
+        rm_vectors,
+        aoi,
+        ID,
+        fs,
     )
-    if native_res:
-        dsm_src = gdal.Open(url_tiles[0].replace("DATE", date_today))
-        dsm_res = abs(dsm_src.GetGeoTransform()[1])
-    for url in url_tiles:
-        dtm_name = os.path.splitext(pathlib.Path(url).name)[0].replace("-", "")
-        import_kwargs = {
-            "input": url.replace("DATE", date_today),
-            "output": dtm_name,
-            "extent": "region",
-            "overwrite": True,
-            "quiet": True,
-            "memory": 1000,
-        }
-        if native_res:
-            import_kwargs["resolution"] = "value"
-            import_kwargs["resolution_value"] = dsm_res
-        count = 0
-        imported = False
-        while not imported and count < RETRIES:
-            count += 1
-            try:
-                grass.run_command("r.import", **import_kwargs)
-                imported = True
-            except Exception:
-                sleep(10)
-        all_dtms.append(dtm_name)
 
-    # Create VRT of tiles
-    # (dont copy raster maps -> create real raster in the next steps)
-    vrt = f"vrt_dtm_{output}_{ID}"
+    # set number of parallel processes to number of tiles
+    nprocs = min(nprocs, number_tiles)
+    queue = ParallelModuleQueue(nprocs=nprocs)
+
+    # get GISDBASE and Location
+    gisenv = grass.gisenv()
+    gisdbase = gisenv["GISDBASE"]
+    location = gisenv["LOCATION_NAME"]
+
+    # set queue and variables for worker addon
+    create_vrt_list = []
+    try:
+        grass.message(
+            _(f"Importing {number_tiles} DTMs for HE in parallel..."),
+        )
+        for tile in tiles_list:
+            key = tile
+            new_mapset = f"tmp_mapset_r_dem_import_tile_{key}_{os.getpid()}"
+            rm_dirs.append(os.path.join(gisdbase, location, new_mapset))
+            raster_name = tile
+            create_vrt_list.append(f"{raster_name}@{new_mapset}")
+            param = {
+                "tile_key": key,
+                "tile_url": WCS_URL,
+                "layer_names": LAYER,
+                "raster_name": raster_name,
+                "orig_region": ORIG_REGION,
+                "new_mapset": new_mapset,
+                "flags": "",
+            }
+            grass.message(_(f"raster name: {raster_name}"))
+
+            # modify params
+            if aoi:
+                param["aoi"] = aoi
+            if flags["r"]:
+                param["resolution_to_import"] = NATIVE_DTM_RES
+            else:
+                param["resolution_to_import"] = ns_res
+
+            # run worker addon in parallel
+            r_dem_wcs_worker = Module(
+                "r.dem.wcs.worker",
+                **param,
+                run_=False,
+            )
+            # catch all GRASS output to stdout and stderr
+            r_dem_wcs_worker.stdout = grass.PIPE
+            r_dem_wcs_worker.stderr = grass.PIPE
+            queue.put(r_dem_wcs_worker)
+        queue.wait()
+    except Exception:
+        for proc_num in range(queue.get_num_run_procs()):
+            proc = queue.get(proc_num)
+            if proc.returncode != 0:
+                # save all stderr to a variable and pass it to a GRASS
+                # exception
+                errmsg = proc.outputs["stderr"].value.strip()
+                grass.fatal(
+                    _(f"\nERROR by processing <{proc.get_bash()}>: {errmsg}"),
+                )
+    if metadata_file:
+        pathlib.Path(metadata_file).write_text(
+            f"WCS:{WCS_URL}|COVERAGE:{LAYER}\n",
+            encoding="utf-8",
+        )
+
+    # Create vrt and clip to aoi
+    tmp_vrt = f"tmp_vrt_{output}_{ID}"
+    vrt = f"vrt_{output}_{ID}"
     rm_rasters.append(vrt)
-    rm_rasters.extend(all_dtms)
-    create_vrt(all_dtms, vrt, copy_raster_maps=False)
+    rm_rasters.append(tmp_vrt)
+    rm_rasters.extend([r.split("@")[0] for r in create_vrt_list])
+    create_vrt(create_vrt_list, tmp_vrt)
+    clip_raster(tmp_vrt, vrt, aoi=aoi, region=None)
 
     # resample / interpolate whole VRT (because interpolating single files leads
     # to empty rows and columns)
@@ -209,17 +310,24 @@ def main():
     else:
         # Note: Want real raster/no VRT as output
         vrt_to_raster(vrt, output)
+        rm_rasters.append(f"{output}_tmp")
 
-    grass.message(_(f"DTM raster map <{output}> is created."))
-
-    if metadata_file and url_tiles:
-        try:
-            with pathlib.Path(metadata_file).open("w", encoding="utf-8") as f:
-                for url in url_tiles:
-                    f.write(f"{url.replace('DATE', date_today)}\n")
-            grass.debug("Wrote tile URLs to tempfile")
-        except Exception as e:
-            grass.warning(f"Could not write tempfile metadata: {e}")
+    # if -k klag ist set, save raster as GeoTiff to download_dir.
+    # directory will be changed back in cleanup.
+    if flags["k"]:
+        os.chdir(download_dir)
+        grass.run_command(
+            "r.out.gdal",
+            input=output,
+            output=(f"{output}.tif"),
+            format="GTiff",
+            quiet=True,
+        )
+        grass.message(
+            _(f"DTM raster <{output}> is created and saved to {download_dir}"),
+        )
+    else:
+        grass.message(_(f"DTM raster map <{output}> is created."))
 
 
 if __name__ == "__main__":
